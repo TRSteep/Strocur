@@ -218,7 +218,10 @@ function render(){
   }
  }else if(page==='settings')settings()
  else if(page==='pairs'){
-  main.innerHTML+=rangeBar()+'<div class="count">'+tr('Количество пар','Number of pairs')+switcher('count',[3,5,7])+'</div>'+visiblePairs().map(([a,b],j)=>
+  main.classList.toggle('compact',cfg.count>=5)
+  const countBar='<div class="count" role="group" aria-label="'+tr('Количество пар','Number of pairs')+'">'+switcher('count',[3,5,7])+'</div>'
+  main.querySelector('header').insertAdjacentHTML('beforeend',countBar)
+  main.innerHTML+=rangeBar()+visiblePairs().map(([a,b],j)=>
    `<section class="watch"><div class="row">${selector(a,0,j)} / ${selector(b,1,j)}</div><div class="spark" id="p${j}">${busy()}</div><div class="source"></div></section>`).join('')
   visiblePairs().forEach((_,j)=>showPair(j,ver))
  }else{
