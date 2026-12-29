@@ -1,5 +1,34 @@
 const test=require('node:test'), assert=require('node:assert/strict')
 const {format,convert,pair,strength,timeline,basket}=require('../assets/core')
+const {combine,providers,recent,sparse,jump,supplement}=require('../assets/sources')
+test('ranking excludes a closing price from a different day',()=>{
+ const d=86400
+ const data={EUR:{t:[d,2*d,3*d],v:[1,2,3],time:4*d,rate:10},GBP:{t:[d,2*d],v:[2,3],time:3*d,rate:4}}
+ const rows=require('../assets/core').rankingRows(data,['USD','EUR','GBP'])
+ assert.deepEqual(rows.at(-1),[3*d,{USD:1,EUR:3,GBP:4}])
+})
+test('routing respects manual and bank priorities',()=>{
+ assert.deepEqual(providers('manual','ECB',['RUB']),['ECB'])
+ assert.deepEqual(providers('market',null,['GEL']),['Y'])
+ assert.equal(providers('official',null,['GEL','RUB'])[0],'NBG')
+ assert.equal(providers('official',null,['EUR','RUB'])[0],'CBR')
+ assert.equal(providers('auto',null,['JPY'])[0],'Y')
+})
+test('incremental update keeps history, replaces corrected bars and ignores invalid prices',()=>{
+ const merged=combine({t:[1,2],v:[5,6]},{t:[2,3,4],v:[7,null,8],time:4,rate:8},'1d',4)
+ assert.deepEqual(merged.t,[1,2,4])
+ assert.deepEqual(merged.v,[5,7,8])
+ assert.ok(!recent(merged,864000))
+ assert.ok(sparse(merged,9))
+ assert.ok(jump({t:[1,2],v:[100,105],time:90000,rate:115}))
+})
+test('supplement does not overwrite market closes or mix incompatible scales',()=>{
+ const d=86400
+ const a={source:'Y',t:[d,2*d,4*d],v:[1,2,4],rate:5,time:5*d}
+ const b={source:'FX',t:[d,2*d,3*d,4*d],v:[1,2.01,3,4],rate:5,time:5*d}
+ assert.deepEqual(supplement(a,b,6).v,[1,2,3,4])
+ assert.equal(supplement(a,{...b,v:[12,20,30,40]},6),a)
+})
 test('conversion',()=>{
  assert.equal(convert('2,5',80),200)
  assert.equal(convert('200',80,true),2.5)

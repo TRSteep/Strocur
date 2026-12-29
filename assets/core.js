@@ -23,9 +23,11 @@ function series(data,p){
  data.t.forEach((t,i)=>{
    // A lone live quote is not a historical close, even after rounding its timestamp.
    if(data.v[i]>0 && t<data.time){
-     const d=new Date(t*1000)
+     // Yahoo labels summer bars at 23:00 UTC on the previous date.
+     const offset=p>=6&&data.source==='Y'?3600:0
+     const d=new Date((t+offset)*1000)
      const key=p===10?Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000:
-       Math.floor((t+(p===9?3*day:0))/step)*step-(p===9?3*day:0)
+       Math.floor((t+offset+(p===9?3*day:0))/step)*step-(p===9?3*day:0)
      map.set(key,data.v[i])
    }
  })
@@ -50,8 +52,20 @@ function timeline(data,codes,p){
 function pair(data,[a,b],p){
  return timeline(data,[a,b],p).map(([t,r])=>[t,r[b]/r[a]])
 }
+// Rankings must end on a date available for every member, even on local holidays.
+function rankingRows(data,codes){
+ const keys=[...new Set(codes)].filter(c=>c!=='USD')
+ const closing={}
+ for(const c of keys){
+  const q=data[c]
+  closing[c]={...q,t:[...q.t,q.time],v:[...q.v,q.rate],time:q.time+1}
+ }
+ const rows=timeline(closing,keys,6)
+ rows.pop()
+ return rows
+}
 function strength(rows,c){
  const index=rows.map(([t,r])=>[t,Math.exp(basket.reduce((sum,k)=>sum+Math.log(r[k]),0)/basket.length)/r[c]])
  return index.map(([t,v])=>[t,100*(v/index[0][1]-1)])
 }
-if(typeof module!=='undefined')module.exports={format,convert,pair,strength,timeline,basket}
+if(typeof module!=='undefined')module.exports={format,convert,pair,strength,timeline,basket,series,rankingRows}

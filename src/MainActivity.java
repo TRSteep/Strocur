@@ -59,38 +59,14 @@ public class MainActivity extends Activity {
     }
 
     public class Quotes {
-        private void fillHistory(JSONObject data, String code, String step) throws Exception {
-            LocalDate today = LocalDate.now(ZoneOffset.UTC);
-            String query;
-            switch(step){
-                case "1d": query = "from="+today.minusYears(1); break;
-                case "1wk": query = "from="+today.minusYears(5)+"&group=week"; break;
-                case "1mo": query = "from=1990-01-01&group=month"; break;
-                default: return;
-            }
-            JSONArray prices = data.getJSONArray("v");
-            int valid = 0;
-            for(int i=0;i<prices.length();i++) if(prices.optDouble(i)>0) valid++;
-            if(valid>=3) return;
-            URL url = new URL("https://api.frankfurter.dev/v2/rates?base=USD&quotes="+code+"&"+query);
-            HttpURLConnection conn = (HttpURLConnection)url.openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(12000);
-            try(BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(),"UTF-8"))){
-                StringBuilder body = new StringBuilder();
-                String line;
-                while((line=in.readLine())!=null) body.append(line);
-                JSONArray rates = new JSONArray(body.toString()), t = new JSONArray(), v = new JSONArray();
-                for(int i=0;i<rates.length();i++){
-                    JSONObject row = rates.getJSONObject(i);
-                    if(!code.equals(row.getString("quote")) || !(row.optDouble("rate")>0)) continue;
-                    t.put(LocalDate.parse(row.getString("date")).toEpochDay()*86400L);
-                    v.put(row.getDouble("rate"));
-                }
-                if(t.length()>=3) data.put("t",t).put("v",v);
-            } finally { conn.disconnect(); }
+        @JavascriptInterface public boolean online(){
+            android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+            return manager!=null && manager.getActiveNetwork()!=null;
         }
-
+        @JavascriptInterface public String version(){
+            try { return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
+            catch(Exception e){ return ""; }
+        }
         @JavascriptInterface public String snapshot(String code, String step){
             if (!code.matches("[A-Z]{3}") || !step.matches("1m|1h|1d|1wk|1mo")) return null;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(
@@ -98,39 +74,70 @@ public class MainActivity extends Activity {
                 return r.readLine();
             } catch(IOException ignored){ return null; }
         }
-
-        @JavascriptInterface public void request(int id, String code, String period){
-            if (!code.matches("[A-Z]{3}") || !period.matches("1m:5d|1h:1mo|1d:1y|1wk:5y|1mo:max")) return;
-            pool.execute(() -> {
-                String result = "null";
-                HttpURLConnection c = null;
-                try {
-                    String[] p = period.split(":");
-                    URL url = new URL("https://query1.finance.yahoo.com/v8/finance/chart/USD"+code+
-                            "=X?interval="+p[0]+"&range="+p[1]);
-                    c = (HttpURLConnection)url.openConnection();
-                    c.setConnectTimeout(8000);
-                    c.setReadTimeout(12000);
-                    c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android) Strocur/1.0");
-                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
-                        StringBuilder b = new StringBuilder();
-                        String line;
-                        while ((line=reader.readLine())!=null) b.append(line);
-                        JSONObject r = new JSONObject(b.toString()).getJSONObject("chart").getJSONArray("result").getJSONObject(0);
-                        JSONObject m = r.getJSONObject("meta");
-                        JSONObject data = new JSONObject();
-                        data.put("t", r.getJSONArray("timestamp"));
-                        data.put("v", r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close"));
-                        data.put("time", m.getLong("regularMarketTime"));
-                        data.put("rate", m.getDouble("regularMarketPrice"));
-                        try { fillHistory(data,code,p[0]); }
-                        catch(Exception e){ android.util.Log.w("Strocur","History "+code+" "+e); }
-                        result = data.toString();
-                    }
-                } catch(Exception e){ android.util.Log.w("Strocur",code+" "+period+" "+e); }
-                finally { if(c!=null)c.disconnect(); }
-                String js = "receive("+id+","+result+")";
-                runOnUiThread(() -> { if(!isDestroyed())view.evaluateJavascript(js,null); });
+        // App-private cache, separate files for each provider/currency/interval.
+        @JavascriptInterface public String read(String key){
+            if(!key.matches("[A-Za-z0-9_]{5,32}"))return null;
+            try(BufferedReader in = new BufferedReader(new InputStreamReader(openFileInput(key),"UTF-8"))){
+                return in.readLine();
+            }catch(IOException ignored){return null;}
+        }
+        @JavascriptInterface public void write(String key,String data){
+            if(!key.matches("[A-Za-z0-9_]{5,32}") || data.length()>1500000)return;
+            try(FileOutputStream out=openFileOutput(key,MODE_PRIVATE)){
+                out.write(data.getBytes("UTF-8"));
+            }catch(IOException e){android.util.Log.w("Strocur","Cache write failed",e);}
+        }
+        private String get(String url) throws Exception {
+            HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(12000);
+            conn.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android) Strocur/"+version());
+            try(BufferedReader in=new BufferedReader(new InputStreamReader(conn.getInputStream(),"UTF-8"))){
+                StringBuilder body=new StringBuilder();
+                String line;
+                while((line=in.readLine())!=null)body.append(line);
+                return body.toString();
+            }finally{conn.disconnect();}
+        }
+        private JSONObject market(String code,String step,String range,long since) throws Exception {
+            long now=System.currentTimeMillis()/1000;
+            String window=since>0 && since<now ? "period1="+since+"&period2="+now : "range="+range;
+            JSONObject r=new JSONObject(get("https://query1.finance.yahoo.com/v8/finance/chart/USD"+code+
+                    "=X?interval="+step+"&"+window)).getJSONObject("chart").getJSONArray("result").getJSONObject(0);
+            JSONObject m=r.getJSONObject("meta");
+            return new JSONObject().put("time",m.getLong("regularMarketTime")).put("rate",m.getDouble("regularMarketPrice"))
+                    .put("t",r.optJSONArray("timestamp")).put("v",r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).optJSONArray("close"));
+        }
+        private JSONObject daily(String code,String source,String step,long since) throws Exception {
+            LocalDate now=LocalDate.now(ZoneOffset.UTC);
+            LocalDate start=step.equals("1mo")?LocalDate.of(1990,1,1):
+                    step.equals("1wk")?now.minusYears(5):now.minusYears(1);
+            if(since>start.toEpochDay()*86400L)start=LocalDate.ofEpochDay(since/86400);
+            String group=step.equals("1mo")?"&group=month":step.equals("1wk")?"&group=week":"";
+            String filter=source.equals("FX")?"":"&providers="+source;
+            JSONArray rates=new JSONArray(get("https://api.frankfurter.dev/v2/rates?base=USD&quotes="+code+
+                    "&from="+start+group+filter));
+            JSONArray t=new JSONArray(),v=new JSONArray();
+            for(int i=0;i<rates.length();i++){
+                JSONObject row=rates.getJSONObject(i);
+                if(!code.equals(row.getString("quote")) || !(row.optDouble("rate")>0))continue;
+                t.put(LocalDate.parse(row.getString("date")).toEpochDay()*86400L);
+                v.put(row.getDouble("rate"));
+            }
+            if(t.length()==0)throw new IOException("Empty series");
+            return new JSONObject().put("t",t).put("v",v).put("time",t.getLong(t.length()-1)).put("rate",v.getDouble(v.length()-1));
+        }
+        @JavascriptInterface public void request(int id,String code,String period,String source,long since){
+            if(!code.matches("[A-Z]{3}") || !period.matches("1m:5d|1h:1mo|1d:1y|1wk:5y|1mo:max") ||
+                    !source.matches("Y|FX|NBG|CBR|ECB"))return;
+            pool.execute(()->{
+                String result="null";
+                try{
+                    String[] p=period.split(":");
+                    result=(source.equals("Y")?market(code,p[0],p[1],since):daily(code,source,p[0],since)).toString();
+                }catch(Exception e){android.util.Log.w("Strocur",source+" "+code+" "+period+" "+e);}
+                String js="receive("+id+","+result+")";
+                runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(js,null);});
             });
         }
     }

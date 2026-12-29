@@ -14,8 +14,7 @@ const icon=k=>`<svg class="icon" viewBox="0 0 24 24"><path d="${paths[k]}"/></sv
 const btn=(action,label,cls='',title='')=>`<button class="${cls}" onclick="${action}" aria-label="${title||label.replace(/<[^>]+>/g,'')}">${label}</button>`
 const labels=()=>({home:'Strocur',settings:tr('Настройки','Settings'),pairs:tr('Валютные пары','Currency pairs'),power:tr('Сила валюты','Currency strength'),detail:cfg.curr.join(' / ')})
 const fmt=x=>format(x,cfg.digits)
-const pending={},loading=new Map(),cache=new Map()
-let refreshTimer
+const pending={}
 function refresh(){
  if(document.hidden||dialog.open||page==='settings')return
  if(page==='home')draw('big',period,version,true)
@@ -23,47 +22,26 @@ function refresh(){
  else if(page==='pairs')cfg.pairs.forEach((_,j)=>showPair(j,version))
  else power(version)
 }
-function receive(id,data){pending[id](data);delete pending[id]}
-async function quote(c,p){
- const key=(p>=6?'history2:':'')+c+periods[p][0]
- let entry=cache.get(key)||JSON.parse(localStorage.getItem(key)||'null')
- if(entry&&Date.now()-entry.at<60000)return entry.data
- if(!entry){
-   const seed=JSON.parse(Android.snapshot(c,periods[p][0].split(':')[0]))
-   if(seed)entry={at:0,data:seed}
- }
- if(entry)cache.set(key,entry)
- if(!loading.has(key))loading.set(key,new Promise(resolve=>{
-   pending[++seq]=resolve
-   Android.request(seq,c,periods[p][0])
- }).then(data=>{
-   if(!data||!(data.rate>0))return entry?{...entry.data,offline:true}:null
-   if(p>=6&&data.v.filter(v=>v>0).length<3&&entry?.data.t.length>=3){
-     data={...entry.data,time:data.time,rate:data.rate,offline:true}
-   }
-   const item={at:Date.now(),data}
-   cache.set(key,item)
-   try{localStorage.setItem(key,JSON.stringify(item))}catch(e){}
-   if(entry){
-     clearTimeout(refreshTimer)
-     refreshTimer=setTimeout(refresh,300)
-   }
-   return data
- }).finally(()=>loading.delete(key)))
- return entry?{...entry.data,offline:true}:loading.get(key)
+function receive(id,data){pending[id]?.(data);delete pending[id]}
+const sources=()=>({Y:'Yahoo Finance',FX:'Frankfurter',CBR:tr('ЦБ РФ','Bank of Russia'),NBG:tr('Нацбанк Грузии','National Bank of Georgia'),ECB:tr('ЕЦБ','ECB')})
+const modes=()=>({auto:tr('Автоматический','Automatic'),market:tr('Рыночный','Market'),official:tr('Официальный','Central bank'),manual:tr('Ручной выбор','Manual')})
+function describe(data){
+ const quotes=Object.values(data).filter(Boolean)
+ const names=keys=>[...new Set(keys.flatMap(x=>x.split('+')))].map(k=>sources()[k]).join(' + ')
+ const spot=names(quotes.map(q=>q.source))
+ const history=names(quotes.map(q=>q.history||q.source))
+ const checked=quotes.find(q=>q.checked)
+ return [spot,history!==spot?tr('График ','Chart ')+history:'',
+  checked?tr('Сверено с ','Checked with ')+sources()[checked.checked]:'',
+  quotes.some(q=>q.warning)?tr('⚠ Скачок не подтверждён','⚠ Unconfirmed jump'):'',
+  quotes.some(q=>q.expired)?tr('⚠ Устаревший курс','⚠ Stale quote'):'',
+  stale(data)?offline():''].filter(Boolean).join(' · ')
 }
-async function load(codes,p){
- const keys=[...new Set(codes)].filter(c=>c!=='USD')
- return Object.fromEntries(await Promise.all(keys.map(async c=>{
-   let q=await quote(c,p)
-   if(p===6&&(!q||q.t.length<15))q=await quote(c,5)||q
-   if(q){
-     const last=JSON.parse(localStorage.getItem('last'+c)||'null')
-     if(last&&last.time>q.time)q={...q,...last}
-     else try{localStorage.setItem('last'+c,JSON.stringify({time:q.time,rate:q.rate}))}catch(e){}
-   }
-   return [c,q]
- })))
+function stamp(data,t){
+ return date(t)+(Object.values(data).some(q=>q?.source==='Y')?' · '+date(t,true):'')
+}
+function options(items,value){
+ return Object.entries(items).map(([k,v])=>'<option value="'+k+'" '+(k===value?'selected':'')+'>'+v+'</option>').join('')
 }
 const stale=d=>Object.values(d).some(x=>x?.offline)
 const offline=()=>tr('Сохранённые данные','Cached data')
@@ -141,10 +119,13 @@ async function draw(id,p,ver,headline){
  if(headline){
    rate=value
    if(page==='home')update(active)
-   $('#stamp').textContent=(stale(data)?offline()+' · ':'')+date(t)+' · '+date(t,true)
+   $('#stamp').textContent=stamp(data,t)
    $('#unit').textContent='1 '+a+' = '+fmt(value)+' '+b
  }
- box.innerHTML='<div class="row"><strong>'+a+' / '+b+'</strong>'+(rows.length>1?delta(rows):'')+(!headline&&stale(data)?'<small>'+offline()+'</small>':'')+(page==='home'?icon('open'):'')+'</div>'+graph(rows)
+ const daily=Object.values(data).some(q=>q.dailyOnly)
+ box.innerHTML='<div class="row"><strong>'+a+' / '+b+'</strong>'+(rows.length>1?delta(rows):'')+(page==='home'?icon('open'):'')+'</div>'+
+  (daily?'<small>'+tr('Источник публикует дневные курсы. Для минутного графика выберите рыночный режим.','Daily rates only. Select Market for intraday charts.')+'</small>':graph(rows))+
+  '<div class="source">'+describe(data)+'</div>'
  if(page==='home')box.onclick=()=>go('detail')
 }
 async function showPair(j,ver){
@@ -153,21 +134,22 @@ async function showPair(j,ver){
  const box=$('#p'+j)
  if(Object.values(data).includes(null)){box.innerHTML=error();return}
  const rows=pair(data,codes,6)
- box.innerHTML='<div><strong>'+fmt(rows[rows.length-1][1])+'</strong><br>'+delta(rows)+(stale(data)?'<br><small>'+offline()+'</small>':'')+'</div>'+graph(rows,true)
+ box.innerHTML='<div><strong>'+fmt(rows[rows.length-1][1])+'</strong><br>'+(rows.length>1?delta(rows):'')+'</div>'+graph(rows,true)
+ box.nextElementSibling.textContent=describe(data)+' · '+stamp(data,rows[rows.length-1][0])
 }
 async function power(ver){
- const data=await load([...basket,...cfg.list],6)
+ const data=await load([...basket,...cfg.list],6,true)
  if(version!==ver)return
  const box=$('#ranking')
  if(basket.slice(1).some(c=>!data[c])){box.innerHTML=error();return}
  const valid=cfg.list.filter(c=>c==='USD'||(data[c]&&data[c].t.length>15))
- const rows=timeline(data,[...basket,...valid],6)
+ const rows=rankingRows(data,[...basket,...valid])
  if(rows.length<2){box.innerHTML=error();return}
  const results=valid.map(c=>{
    const values=strength(rows,c)
    return {c,values,score:values[values.length-1][1]}
  }).sort((a,b)=>b.score-a.score)
- box.innerHTML='<small>'+date(rows[0][0])+' — '+date(rows[rows.length-1][0])+(stale(data)?' · '+offline():'')+'</small>'+
+ box.innerHTML='<small>'+date(rows[0][0])+' — '+date(rows[rows.length-1][0])+' · '+describe(data)+'</small>'+
  results.map(({c,values,score},i)=>`<div class="rank"><small>${i+1}</small><strong>${flags[c]} ${c}</strong>${graph(values,true)}${change(score)}</div>`).join('')+
  (valid.length<cfg.list.length?'<small>'+tr('Нет данных для ','Missing ')+cfg.list.filter(c=>!valid.includes(c)).join(', ')+'</small>'+error():'')
 }
@@ -179,7 +161,10 @@ function toggle(c,on){
 function settings(){
  main.innerHTML+=`<section><label>${tr('Язык','Language')}<select onchange="cfg.lang=this.value;save();render()"><option value="ru" ${cfg.lang==='ru'?'selected':''}>Русский</option><option value="en" ${cfg.lang==='en'?'selected':''}>English</option></select></label>
  <label>${tr('Знаков после точки','Decimal places')}<select onchange="cfg.digits=+this.value;save()">${Array.from({length:9},(_,i)=>'<option '+(i===cfg.digits?'selected':'')+'>'+i+'</option>').join('')}</select></label></section>
- <h3>${tr('Валюты','Currencies')} · ${cfg.list.length}</h3><section>${Object.keys(flags).map(c=>`<label>${flags[c]} ${c} <small>${nameOf(c)}</small><input type="checkbox" onchange="toggle('${c}',this.checked)" ${cfg.list.includes(c)?'checked '+(cfg.list.length===2?'disabled':''):''}></label>`).join('')}</section>`
+ <section><label>${tr('Режим курса','Rate mode')}<select onchange="cfg.mode=this.value;save();render()">${options(modes(),cfg.mode||'auto')}</select></label>
+ ${cfg.mode==='manual'?'<label>'+tr('Источник','Provider')+'<select onchange="cfg.provider=this.value;save();render()">'+options(sources(),cfg.provider||'Y')+'</select></label>':''}
+ <small>${tr('Центробанки публикуют дневные курсы. Данные банков доступны через Frankfurter.','Banks publish daily rates via Frankfurter.')}</small></section>
+ <h3>${tr('Валюты','Currencies')} · ${cfg.list.length}</h3><section>${Object.keys(flags).map(c=>`<label>${flags[c]} ${c} <small>${nameOf(c)}</small><input type="checkbox" onchange="toggle('${c}',this.checked)" ${cfg.list.includes(c)?'checked '+(cfg.list.length===2?'disabled':''):''}></label>`).join('')}</section><div class="source">Strocur ${Android.version()}</div>`
 }
 function render(){
  const ver=++version,L=labels()
@@ -207,13 +192,13 @@ function render(){
  }else if(page==='settings')settings()
  else if(page==='pairs'){
   main.innerHTML+='<small>'+tr('Изменение за 30 дней','30-day change')+'</small>'+cfg.pairs.map(([a,b],j)=>
-   `<section class="watch"><div class="row">${selector(a,0,j)} / ${selector(b,1,j)}</div><div class="spark" id="p${j}">${busy()}</div></section>`).join('')
+   `<section class="watch"><div class="row">${selector(a,0,j)} / ${selector(b,1,j)}</div><div class="spark" id="p${j}">${busy()}</div><div class="source"></div></section>`).join('')
   cfg.pairs.forEach((_,j)=>showPair(j,ver))
  }else{
   main.innerHTML+='<section class="info">'+tr('Изменение за 30 дней относительно корзины из пяти валют с равными весами. Рост означает укрепление.','30-day change against five equally weighted currencies. A gain indicates strengthening.')+'<br><b>USD · EUR · GBP · CHF · JPY</b></section><section id="ranking">'+busy()+'</section>'
   power(ver)
  }
- if(page!=='settings')main.insertAdjacentHTML('beforeend','<div class="source">Yahoo Finance / Frankfurter · '+tr('Возможна задержка котировок','Quotes may be delayed')+'</div>')
+ if(page!=='settings')main.insertAdjacentHTML('beforeend','<div class="source">Strocur '+Android.version()+' · '+tr('Возможна задержка котировок','Quotes may be delayed')+'</div>')
 }
 render()
 setInterval(refresh,65000)
