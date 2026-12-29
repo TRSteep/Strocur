@@ -5,7 +5,10 @@ const periods=[
  ['1d:1y',30*day,day],['1d:1y',91*day,day],['1d:1y',366*day,day],
  ['1wk:5y',Infinity,7*day],['1mo:max',Infinity,30*day]
 ]
-const basket=['USD','EUR','GBP','CHF','JPY']
+const baskets=[
+ {USD:20,EUR:20,GBP:20,CHF:20,JPY:20},
+ {USD:15,EUR:15,GBP:10,CHF:10,JPY:10,CAD:10,AUD:10,SGD:10,NOK:5,SEK:5}
+]
 function number(s){
  if(!/^\d*[.,]?\d*$/.test(s))return NaN
  return Number(s.replace(',','.'))
@@ -64,8 +67,9 @@ function rankingRows(data,codes,p=6){
  rows.pop()
  return rows.filter(([t])=>t>=rows[rows.length-1][0]-periods[p][1])
 }
-function strength(rows,c){
- const index=rows.map(([t,r])=>[t,Math.exp(basket.reduce((sum,k)=>sum+Math.log(r[k]),0)/basket.length)/r[c]])
+function strength(rows,c,weights=baskets[0]){
+ const members=Object.entries(weights)
+ const index=rows.map(([t,r])=>[t,Math.exp(members.reduce((sum,[k,w])=>sum+w*Math.log(r[k]),0)/100)/r[c]])
  return index.map(([t,v])=>[t,100*(v/index[0][1]-1)])
 }
-if(typeof module!=='undefined')module.exports={format,convert,pair,strength,timeline,basket,series,rankingRows}
+if(typeof module!=='undefined')module.exports={format,convert,pair,strength,timeline,baskets,series,rankingRows}

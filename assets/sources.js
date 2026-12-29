@@ -107,7 +107,7 @@ function snapshot(c,p){
  const raw=normalize(c,JSON.parse(Android.snapshot(c,periods[p][0].split(':')[0])))
  return raw?{...raw,offline:true,source:'Y',history:c==='GEL'&&p>=6?'FX':'Y'}:null
 }
-async function load(codes,p,ranking=false){
+async function load(codes,p,ranking=null){
  const mode=cfg.mode||'auto',manual=cfg.provider||'Y'
  const keys=[...new Set(codes)].filter(c=>c!=='USD')
  const all=async source=>Object.fromEntries(await Promise.all(keys.map(async c=>[c,await fromSource(source,c,p)])))
@@ -116,7 +116,7 @@ async function load(codes,p,ranking=false){
  for(const source of order){
   const data=await all(source)
   const n=keys.filter(c=>recent(data[c],seconds())).length
-  const eligible=!ranking||basket.slice(1).every(c=>recent(data[c],seconds()))
+  const eligible=!ranking||ranking.every(c=>c==='USD'||recent(data[c],seconds()))
   if(eligible&&n>count){best=data;count=n}
   if(eligible&&(n===keys.length||ranking))break
  }

@@ -1,4 +1,4 @@
-param([string[]]$Codes=@('RUB','EUR','GBP','CHF','JPY','CNY','KZT','TRY','AED','THB','GEL','BTC','ETH','LTC','XRP','BNB','SOL','DOGE'))
+param([string[]]$Codes=@('RUB','EUR','GBP','CHF','JPY','CNY','KZT','TRY','AED','THB','GEL','CAD','AUD','SGD','NOK','SEK','BTC','ETH','LTC','XRP','BNB','SOL','DOGE'))
 # Optional offline starter data for personal builds
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot

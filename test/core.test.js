@@ -1,5 +1,16 @@
 const test=require('node:test'), assert=require('node:assert/strict')
-const {format,convert,pair,strength,timeline,basket}=require('../assets/core')
+const {format,convert,pair,strength,timeline,baskets}=require('../assets/core')
+const basket=Object.keys(baskets[0])
+test('classic and extended baskets use their assigned percentage weights',()=>{
+ const base=Object.fromEntries(Object.keys(baskets[1]).map(c=>[c,1]))
+ for(const weights of baskets)assert.equal(Object.values(weights).reduce((a,b)=>a+b),100)
+ for(const [code,weight] of [['EUR',15],['CAD',10],['NOK',5]]){
+  const rows=[[0,base],[1,{...base,[code]:2}]]
+  const score=strength(rows,'USD',baskets[1])[1][1]
+  assert.ok(Math.abs(score-100*(2**(weight/100)-1))<1e-10)
+  if(code!=='EUR')assert.equal(strength(rows,'USD')[1][1],0)
+ }
+})
 const {combine,providers,recent,sparse,jump,supplement}=require('../assets/sources')
 test('crypto USD prices are inverted once, including history and missing values',()=>{
  const {normalize,coins}=require('../assets/sources')

@@ -59,7 +59,8 @@ label input{width:21px;height:21px}
 .spark strong{display:block;font-size:23px}
 .spark .plot{width:55%;height:78px}
 .switcher{background:#e6ebf5}
-.compare{text-align:center;color:var(--muted);font-size:13px}
+.power>.switcher+.switcher{margin-top:-6px}
+.compare{text-align:center;color:var(--muted);font-size:13px;line-height:1.6;word-spacing:3px}
 .compare b{color:#25439c}
 .count{display:flex;align-items:center;justify-content:space-between;padding-left:5px;font-size:14px;font-weight:600}
 .count .switcher{width:46%}

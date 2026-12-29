@@ -6,6 +6,7 @@ Object.assign(flags,{BTC:'₿',ETH:'Ξ',LTC:'Ł',XRP:'✕',BNB:'◆',SOL:'≋',D
 cfg.count=cfg.count||3
 cfg.pairsPeriod=cfg.pairsPeriod||6
 cfg.powerPeriod=cfg.powerPeriod||6
+cfg.basket=cfg.basket===1?1:0
 const defaults=[['GBP','USD'],['CNY','RUB'],['BTC','USD'],['ETH','USD']]
 while(cfg.pairs.length<7)cfg.pairs.push(defaults[cfg.pairs.length-3])
 const visiblePairs=()=>cfg.pairs.slice(0,cfg.count)
@@ -146,15 +147,16 @@ async function showPair(j,ver){
  box.nextElementSibling.textContent=describe(data)+' · '+stamp(data,rows[rows.length-1][0])
 }
 async function power(ver){
- const p=cfg.powerPeriod,data=await load([...basket,...cfg.list],p===5?6:p,true)
+ const weights=baskets[cfg.basket],basket=Object.keys(weights)
+ const p=cfg.powerPeriod,data=await load([...basket,...cfg.list],p===5?6:p,basket)
  if(version!==ver)return
  const box=$('#ranking')
- if(basket.slice(1).some(c=>!data[c])){box.innerHTML=error();return}
+ if(basket.some(c=>c!=='USD'&&!data[c])){box.innerHTML=error();return}
  const valid=cfg.list.filter(c=>c==='USD'||(data[c]&&data[c].t.length>15))
  const rows=rankingRows(data,[...basket,...valid],p)
  if(rows.length<2){box.innerHTML=error();return}
  const results=valid.map(c=>{
-   const values=strength(rows,c)
+   const values=strength(rows,c,weights)
    return {c,values,score:values[values.length-1][1]}
  }).sort((a,b)=>b.score-a.score)
  box.innerHTML=results.map(({c,values,score},i)=>`<div class="rank"><small>${i+1}</small><strong>${flags[c]} ${c}</strong>${graph(values,true)}${change(score)}</div>`).join('')+
@@ -220,7 +222,10 @@ function render(){
    `<section class="watch"><div class="row">${selector(a,0,j)} / ${selector(b,1,j)}</div><div class="spark" id="p${j}">${busy()}</div><div class="source"></div></section>`).join('')
   visiblePairs().forEach((_,j)=>showPair(j,ver))
  }else{
-  main.innerHTML+=rangeBar()+'<div class="compare">'+tr('Сравнение с ','Compared with ')+'<b>'+basket.join(' · ')+'</b></div><section id="ranking">'+busy()+'</section>'
+  const members=Object.keys(baskets[cfg.basket])
+  main.innerHTML+=rangeBar()+switcher('basket',[0,1],tr(['Классическая','Расширенная'],['Classic','Extended']))+
+   '<div class="compare"><b>'+members.slice(0,5).join(' · ')+(members.length>5?'<br>'+members.slice(5).join(' · '):'')+
+   '</b></div><section id="ranking">'+busy()+'</section>'
   power(ver)
  }
  if(page!=='settings')main.insertAdjacentHTML('beforeend','<div class="source">Strocur '+Android.version()+' · '+tr('Возможна задержка котировок','Quotes may be delayed')+'</div>')
