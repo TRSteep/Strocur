@@ -1,0 +1,8 @@
+.cache/
+build/
+*.jks
+*.keystore
+*.apk
+local.properties
+.idea/
+assets/history/

@@ -1,0 +1,55 @@
+const day=86400
+const periods=[
+ ['1m:5d',300,60],['1m:5d',3600,60],['1m:5d',21600,60],
+ ['1m:5d',43200,60],['1m:5d',day,60],['1h:1mo',7*day,3600],
+ ['1d:1y',30*day,day],['1d:1y',91*day,day],['1d:1y',366*day,day],
+ ['1wk:5y',Infinity,7*day],['1mo:max',Infinity,30*day]
+]
+const basket=['USD','EUR','GBP','CHF','JPY']
+function number(s){
+ if(!/^\d*[.,]?\d*$/.test(s))return NaN
+ return Number(s.replace(',','.'))
+}
+function convert(s,rate,reverse=false){
+ return reverse?number(s)/rate:number(s)*rate
+}
+function format(x,n){
+ if(!Number.isFinite(x))return ''
+ if(x!==0 && Math.abs(x)<0.5*10**-n)return x.toPrecision(2)
+ return x.toFixed(n)
+}
+function series(data,p){
+ const map=new Map(), step=periods[p][2]
+ data.t.forEach((t,i)=>{
+   if(data.v[i]>0){
+     const d=new Date(t*1000)
+     const key=p===10?Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000:
+       Math.floor((t+(p===9?3*day:0))/step)*step-(p===9?3*day:0)
+     map.set(key,data.v[i])
+   }
+ })
+ return map
+}
+// All quotes are units per USD. Use only dates available for every constituent.
+function timeline(data,codes,p){
+ const keys=[...new Set(codes)].filter(c=>c!=='USD')
+ const maps=keys.map(c=>series(data[c],p))
+ const last=Math.min(...keys.map(c=>data[c].time))
+ const row=(t,values)=>[t,Object.fromEntries([['USD',1],...keys.map((c,i)=>[c,values[i]])])]
+ const rows=[]
+ for(const t of maps[0].keys()){
+   if(t>=last || t<last-periods[p][1])continue
+   const values=maps.map(m=>m.get(t))
+   if(values.every(v=>v>0))rows.push(row(t,values))
+ }
+ rows.push(row(last,keys.map(c=>data[c].rate)))
+ return rows
+}
+function pair(data,[a,b],p){
+ return timeline(data,[a,b],p).map(([t,r])=>[t,r[b]/r[a]])
+}
+function strength(rows,c){
+ const index=rows.map(([t,r])=>[t,Math.exp(basket.reduce((sum,k)=>sum+Math.log(r[k]),0)/basket.length)/r[c]])
+ return index.map(([t,v])=>[t,100*(v/index[0][1]-1)])
+}
+if(typeof module!=='undefined')module.exports={format,convert,pair,strength,timeline,basket}
