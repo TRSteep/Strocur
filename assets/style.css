@@ -8,7 +8,7 @@ button:active{opacity:.65}
 .icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 header,.row,nav,label,.rank,.spark,footer{display:flex;align-items:center;gap:12px}
 header{min-height:50px}
-header>div:last-of-type,h3{flex:1}
+header>div:last-of-type,header h3{flex:1}
 h2,h3{margin:0;letter-spacing:-.5px}
 h2{font-size:23px}
 small,.source,footer,aside{font-size:13px;color:var(--muted)}
@@ -58,7 +58,27 @@ label input{width:21px;height:21px}
 .spark{flex:1;min-height:83px;justify-content:space-between}
 .spark strong{display:block;font-size:23px}
 .spark .plot{width:55%;height:78px}
-.info{background:#e6ecff;line-height:1.55;font-size:14px;color:#25439c}
+.switcher{background:#e6ebf5}
+.compare{text-align:center;color:var(--muted);font-size:13px}
+.compare b{color:#25439c}
+.count{display:flex;align-items:center;justify-content:space-between;padding-left:5px;font-size:14px;font-weight:600}
+.count .switcher{width:46%}
+.count button{height:32px}
+.pairs{gap:9px}
+.pairs .watch{padding:9px 15px}
+.pairs .spark{min-height:64px}
+.pairs .spark strong{font-size:clamp(15px,4.6vw,22px);overflow-wrap:anywhere}
+.pairs .spark .plot{height:64px;flex:1}
+.groups{padding:0 15px}
+details:not(:last-child){border-bottom:1px solid #edf0f6}
+summary{cursor:pointer;padding:18px 0;font-size:15px;font-weight:600}
+summary small{float:right;color:var(--blue)}
+summary::marker{color:var(--blue)}
+#ranking{padding:4px 12px 12px}
+#ranking .source{padding-top:10px}
+.rank .plot{width:0}
+.rank strong{min-width:83px}
+@media(max-width:370px){.switcher button{font-size:12px}.rank{gap:5px}.compare{font-size:12px}summary{font-size:14px}}
 .rank .plot{flex:1;height:36px}
 .rank small{width:17px}
 .rank strong{white-space:nowrap}

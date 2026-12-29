@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
             catch(Exception e){ return ""; }
         }
         @JavascriptInterface public String snapshot(String code, String step){
-            if (!code.matches("[A-Z]{3}") || !step.matches("1m|1h|1d|1wk|1mo")) return null;
+            if (!code.matches("[A-Z]{3}|DOGE") || !step.matches("1m|1h|1d|1wk|1mo")) return null;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(
                     getAssets().open("history/"+code+"-"+step+".json"),"UTF-8"))){
                 return r.readLine();
@@ -102,8 +102,9 @@ public class MainActivity extends Activity {
         private JSONObject market(String code,String step,String range,long since) throws Exception {
             long now=System.currentTimeMillis()/1000;
             String window=since>0 && since<now ? "period1="+since+"&period2="+now : "range="+range;
-            JSONObject r=new JSONObject(get("https://query1.finance.yahoo.com/v8/finance/chart/USD"+code+
-                    "=X?interval="+step+"&"+window)).getJSONObject("chart").getJSONArray("result").getJSONObject(0);
+            String symbol=code.matches("BTC|ETH|LTC|XRP|BNB|SOL|DOGE")?code+"-USD":"USD"+code+"=X";
+            JSONObject r=new JSONObject(get("https://query1.finance.yahoo.com/v8/finance/chart/"+symbol+
+                    "?interval="+step+"&"+window)).getJSONObject("chart").getJSONArray("result").getJSONObject(0);
             JSONObject m=r.getJSONObject("meta");
             return new JSONObject().put("time",m.getLong("regularMarketTime")).put("rate",m.getDouble("regularMarketPrice"))
                     .put("t",r.optJSONArray("timestamp")).put("v",r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).optJSONArray("close"));
@@ -128,7 +129,7 @@ public class MainActivity extends Activity {
             return new JSONObject().put("t",t).put("v",v).put("time",t.getLong(t.length()-1)).put("rate",v.getDouble(v.length()-1));
         }
         @JavascriptInterface public void request(int id,String code,String period,String source,long since){
-            if(!code.matches("[A-Z]{3}") || !period.matches("1m:5d|1h:1mo|1d:1y|1wk:5y|1mo:max") ||
+            if(!code.matches("[A-Z]{3}|DOGE") || !period.matches("1m:5d|1h:1mo|1d:1y|1wk:5y|1mo:max") ||
                     !source.matches("Y|FX|NBG|CBR|ECB"))return;
             pool.execute(()->{
                 String result="null";

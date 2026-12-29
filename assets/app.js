@@ -2,9 +2,17 @@ const $=s=>document.querySelector(s), main=$('main'), dialog=$('dialog')
 const flags={USD:'🇺🇸',RUB:'🇷🇺',EUR:'🇪🇺',GBP:'🇬🇧',CHF:'🇨🇭',JPY:'🇯🇵',CNY:'🇨🇳',KZT:'🇰🇿',TRY:'🇹🇷',AED:'🇦🇪',THB:'🇹🇭',GEL:'🇬🇪',AMD:'🇦🇲',BYN:'🇧🇾',UZS:'🇺🇿',INR:'🇮🇳',AUD:'🇦🇺',CAD:'🇨🇦',NZD:'🇳🇿',PLN:'🇵🇱',SEK:'🇸🇪',NOK:'🇳🇴',HKD:'🇭🇰',SGD:'🇸🇬',VND:'🇻🇳',BRL:'🇧🇷',KRW:'🇰🇷',IDR:'🇮🇩',ILS:'🇮🇱',CZK:'🇨🇿',MXN:'🇲🇽',ZAR:'🇿🇦'}
 const cfg=JSON.parse(localStorage.settings||'null')||{lang:'ru',digits:4,list:Object.keys(flags).slice(0,12),curr:['USD','RUB'],pairs:[['USD','RUB'],['EUR','RUB'],['EUR','USD']]}
 const save=()=>localStorage.settings=JSON.stringify(cfg)
+Object.assign(flags,{BTC:'₿',ETH:'Ξ',LTC:'Ł',XRP:'✕',BNB:'◆',SOL:'≋',DOGE:'Ð'})
+cfg.count=cfg.count||3
+cfg.pairsPeriod=cfg.pairsPeriod||6
+cfg.powerPeriod=cfg.powerPeriod||6
+const defaults=[['GBP','USD'],['CNY','RUB'],['BTC','USD'],['ETH','USD']]
+while(cfg.pairs.length<7)cfg.pairs.push(defaults[cfg.pairs.length-3])
+const visiblePairs=()=>cfg.pairs.slice(0,cfg.count)
+const groupOpen=new Set()
 let page='home',period=9,short=4,long=9,active=0,amount='1',version=0,seq=0
 const tr=(a,b)=>cfg.lang==='ru'?a:b
-const nameOf=c=>Intl.DisplayNames?new Intl.DisplayNames([cfg.lang],{type:'currency'}).of(c):c
+const nameOf=c=>coins[c]||(Intl.DisplayNames?new Intl.DisplayNames([cfg.lang],{type:'currency'}).of(c):c)
 const paths={
  settings:'M10 2h4l.7 2.6 2 .9 2.4-1.1 2.6 3.7-1.9 2v3.8l1.9 2-2.6 3.7-2.4-1.1-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.1-2.6-3.7 1.9-2v-3.8l-1.9-2 2.6-3.7 2.4 1.1 2-.9Z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0',
  swap:'M3 8h18l-5-5M21 16H3l5 5',x:'M6 6l12 12M6 18L18 6',down:'M6 9l6 6 6-6',back:'M20 12H4l7-7M4 12l7 7',
@@ -19,7 +27,7 @@ function refresh(){
  if(document.hidden||dialog.open||page==='settings')return
  if(page==='home')draw('big',period,version,true)
  else if(page==='detail'){draw('top',short,version,true);draw('bottom',long,version,false)}
- else if(page==='pairs')cfg.pairs.forEach((_,j)=>showPair(j,version))
+ else if(page==='pairs')visiblePairs().forEach((_,j)=>showPair(j,version))
  else power(version)
 }
 function receive(id,data){pending[id]?.(data);delete pending[id]}
@@ -129,28 +137,28 @@ async function draw(id,p,ver,headline){
  if(page==='home')box.onclick=()=>go('detail')
 }
 async function showPair(j,ver){
- const codes=cfg.pairs[j],data=await load(codes,6)
+ const p=cfg.pairsPeriod,codes=cfg.pairs[j],data=await load(codes,p)
  if(version!==ver)return
  const box=$('#p'+j)
  if(Object.values(data).includes(null)){box.innerHTML=error();return}
- const rows=pair(data,codes,6)
+ const rows=pair(data,codes,p)
  box.innerHTML='<div><strong>'+fmt(rows[rows.length-1][1])+'</strong><br>'+(rows.length>1?delta(rows):'')+'</div>'+graph(rows,true)
  box.nextElementSibling.textContent=describe(data)+' · '+stamp(data,rows[rows.length-1][0])
 }
 async function power(ver){
- const data=await load([...basket,...cfg.list],6,true)
+ const p=cfg.powerPeriod,data=await load([...basket,...cfg.list],p===5?6:p,true)
  if(version!==ver)return
  const box=$('#ranking')
  if(basket.slice(1).some(c=>!data[c])){box.innerHTML=error();return}
  const valid=cfg.list.filter(c=>c==='USD'||(data[c]&&data[c].t.length>15))
- const rows=rankingRows(data,[...basket,...valid])
+ const rows=rankingRows(data,[...basket,...valid],p)
  if(rows.length<2){box.innerHTML=error();return}
  const results=valid.map(c=>{
    const values=strength(rows,c)
    return {c,values,score:values[values.length-1][1]}
  }).sort((a,b)=>b.score-a.score)
- box.innerHTML='<small>'+date(rows[0][0])+' — '+date(rows[rows.length-1][0])+' · '+describe(data)+'</small>'+
- results.map(({c,values,score},i)=>`<div class="rank"><small>${i+1}</small><strong>${flags[c]} ${c}</strong>${graph(values,true)}${change(score)}</div>`).join('')+
+ box.innerHTML=results.map(({c,values,score},i)=>`<div class="rank"><small>${i+1}</small><strong>${flags[c]} ${c}</strong>${graph(values,true)}${change(score)}</div>`).join('')+
+ '<div class="source">'+date(rows[0][0])+' — '+date(rows[rows.length-1][0])+' · '+describe(data)+'</div>'+
  (valid.length<cfg.list.length?'<small>'+tr('Нет данных для ','Missing ')+cfg.list.filter(c=>!valid.includes(c)).join(', ')+'</small>'+error():'')
 }
 function toggle(c,on){
@@ -158,13 +166,30 @@ function toggle(c,on){
  for(let i=0;i<2;i++)if(!cfg.list.includes(cfg.curr[i]))cfg.curr[i]=cfg.list.find(x=>x!==cfg.curr[1-i])
  save();render()
 }
+function switcher(key,values,names=values){
+ return '<div class="tabs switcher">'+values.map((v,i)=>btn('cfg.'+key+'='+v+';save();render()',String(names[i]),cfg[key]===v?'on':'')).join('')+'</div>'
+}
+function rangeBar(){
+ return switcher(page+'Period',[5,6,7,8,9],tr(['Неделя','30 дней','Квартал','Год','5 лет'],['Week','30 days','Quarter','Year','5 years']))
+}
+function groups(){
+ const free='USD EUR GBP CHF JPY AUD CAD NZD PLN SEK NOK HKD SGD ILS CZK MXN ZAR AED'.split(' ')
+ const rest=Object.keys(flags).filter(c=>!coins[c]&&!free.includes(c))
+ const titles=tr(['Свободно конвертируемые','Неконвертируемые','Криптовалюты'],['Freely convertible','Non-convertible','Cryptocurrencies'])
+ const notes=['',tr('Включая валюты с частичными ограничениями. Группировка условная.','Includes partially restricted currencies. Groups are indicative.'),tr('Для криптовалют во всех режимах используется Yahoo Finance.','Crypto prices use Yahoo Finance in every mode.')]
+ return [free,rest,Object.keys(coins)].map((list,i)=>{
+  const count=list.filter(c=>cfg.list.includes(c)).length
+  const items=list.map(c=>`<label>${flags[c]} ${c} <small>${nameOf(c)}</small><input type="checkbox" onchange="toggle('${c}',this.checked)" ${cfg.list.includes(c)?'checked '+(cfg.list.length===2?'disabled':''):''}></label>`).join('')
+  return `<details ${groupOpen.has(i)?'open':''} ontoggle="if(this.isConnected)this.open?groupOpen.add(${i}):groupOpen.delete(${i})"><summary>${titles[i]} <small>${count}/${list.length}</small></summary>${notes[i]?'<small>'+notes[i]+'</small>':''}${items}</details>`
+ }).join('')
+}
 function settings(){
  main.innerHTML+=`<section><label>${tr('Язык','Language')}<select onchange="cfg.lang=this.value;save();render()"><option value="ru" ${cfg.lang==='ru'?'selected':''}>Русский</option><option value="en" ${cfg.lang==='en'?'selected':''}>English</option></select></label>
  <label>${tr('Знаков после точки','Decimal places')}<select onchange="cfg.digits=+this.value;save()">${Array.from({length:9},(_,i)=>'<option '+(i===cfg.digits?'selected':'')+'>'+i+'</option>').join('')}</select></label></section>
  <section><label>${tr('Режим курса','Rate mode')}<select onchange="cfg.mode=this.value;save();render()">${options(modes(),cfg.mode||'auto')}</select></label>
  ${cfg.mode==='manual'?'<label>'+tr('Источник','Provider')+'<select onchange="cfg.provider=this.value;save();render()">'+options(sources(),cfg.provider||'Y')+'</select></label>':''}
  <small>${tr('Центробанки публикуют дневные курсы. Данные банков доступны через Frankfurter.','Banks publish daily rates via Frankfurter.')}</small></section>
- <h3>${tr('Валюты','Currencies')} · ${cfg.list.length}</h3><section>${Object.keys(flags).map(c=>`<label>${flags[c]} ${c} <small>${nameOf(c)}</small><input type="checkbox" onchange="toggle('${c}',this.checked)" ${cfg.list.includes(c)?'checked '+(cfg.list.length===2?'disabled':''):''}></label>`).join('')}</section><div class="source">Strocur ${Android.version()}</div>`
+ <h3>${tr('Валюты','Currencies')} · ${cfg.list.length}</h3><section class="groups">${groups()}</section><div class="source">Strocur ${Android.version()}</div>`
 }
 function render(){
  const ver=++version,L=labels()
@@ -191,11 +216,11 @@ function render(){
   }
  }else if(page==='settings')settings()
  else if(page==='pairs'){
-  main.innerHTML+='<small>'+tr('Изменение за 30 дней','30-day change')+'</small>'+cfg.pairs.map(([a,b],j)=>
+  main.innerHTML+=rangeBar()+'<div class="count">'+tr('Количество пар','Number of pairs')+switcher('count',[3,5,7])+'</div>'+visiblePairs().map(([a,b],j)=>
    `<section class="watch"><div class="row">${selector(a,0,j)} / ${selector(b,1,j)}</div><div class="spark" id="p${j}">${busy()}</div><div class="source"></div></section>`).join('')
-  cfg.pairs.forEach((_,j)=>showPair(j,ver))
+  visiblePairs().forEach((_,j)=>showPair(j,ver))
  }else{
-  main.innerHTML+='<section class="info">'+tr('Изменение за 30 дней относительно корзины из пяти валют с равными весами. Рост означает укрепление.','30-day change against five equally weighted currencies. A gain indicates strengthening.')+'<br><b>USD · EUR · GBP · CHF · JPY</b></section><section id="ranking">'+busy()+'</section>'
+  main.innerHTML+=rangeBar()+'<div class="compare">'+tr('Сравнение с ','Compared with ')+'<b>'+basket.join(' · ')+'</b></div><section id="ranking">'+busy()+'</section>'
   power(ver)
  }
  if(page!=='settings')main.insertAdjacentHTML('beforeend','<div class="source">Strocur '+Android.version()+' · '+tr('Возможна задержка котировок','Quotes may be delayed')+'</div>')

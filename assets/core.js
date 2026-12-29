@@ -34,14 +34,14 @@ function series(data,p){
  return map
 }
 // All quotes are units per USD. Use only dates available for every constituent.
-function timeline(data,codes,p){
+function timeline(data,codes,p,span=periods[p][1]){
  const keys=[...new Set(codes)].filter(c=>c!=='USD')
  const maps=keys.map(c=>series(data[c],p))
  const last=Math.min(...keys.map(c=>data[c].time))
  const row=(t,values)=>[t,Object.fromEntries([['USD',1],...keys.map((c,i)=>[c,values[i]])])]
  const rows=[]
  for(const t of maps[0].keys()){
-   if(t>=last || t<last-periods[p][1])continue
+   if(t>=last || t<last-span)continue
    const values=maps.map(m=>m.get(t))
    if(values.every(v=>v>0))rows.push(row(t,values))
  }
@@ -53,16 +53,16 @@ function pair(data,[a,b],p){
  return timeline(data,[a,b],p).map(([t,r])=>[t,r[b]/r[a]])
 }
 // Rankings must end on a date available for every member, even on local holidays.
-function rankingRows(data,codes){
+function rankingRows(data,codes,p=6){
  const keys=[...new Set(codes)].filter(c=>c!=='USD')
  const closing={}
  for(const c of keys){
   const q=data[c]
   closing[c]={...q,t:[...q.t,q.time],v:[...q.v,q.rate],time:q.time+1}
  }
- const rows=timeline(closing,keys,6)
+ const rows=timeline(closing,keys,p===5?6:p,Infinity)
  rows.pop()
- return rows
+ return rows.filter(([t])=>t>=rows[rows.length-1][0]-periods[p][1])
 }
 function strength(rows,c){
  const index=rows.map(([t,r])=>[t,Math.exp(basket.reduce((sum,k)=>sum+Math.log(r[k]),0)/basket.length)/r[c]])

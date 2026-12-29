@@ -1,5 +1,11 @@
 // Cache one series per provider. Re-fetch an overlap to capture revised closes.
 const DAY=86400
+const coins={BTC:'Bitcoin',ETH:'Ethereum',LTC:'Litecoin',XRP:'XRP',BNB:'BNB',SOL:'Solana',DOGE:'Dogecoin'}
+// Yahoo returns dollars per coin. The converter uses units per dollar.
+function normalize(c,q){
+ if(!coins[c]||!q)return q
+ return {...q,rate:1/q.rate,v:(q.v||[]).map(v=>v>0?1/v:null)}
+}
 const horizons={'1m':5*DAY,'1h':31*DAY,'1d':366*DAY,'1wk':1828*DAY,'1mo':Infinity}
 const overlaps={'1m':1800,'1h':DAY,'1d':10*DAY,'1wk':21*DAY,'1mo':93*DAY}
 const seconds=()=>Math.floor(Date.now()/1000)
@@ -75,7 +81,7 @@ function fetchSeries(source,c,p){
    if(entry?.q)return {...entry.q,offline:true}
    return null
   }
-  const q={...combine(entry?.q,raw,step,now),source}
+  const q={...combine(entry?.q,normalize(c,raw),step,now),source}
   if(entry?.q&&entry.q.time>q.time)return {...entry.q,offline:true}
   const item={q,at:now}
   cache.set(key,item)
@@ -86,6 +92,7 @@ function fetchSeries(source,c,p){
  return task
 }
 async function fromSource(source,c,p){
+ if(coins[c])source='Y'
  const daily=source!=='Y'
  const histP=daily&&p<6?6:p
  const [hist,spot]=await Promise.all([fetchSeries(source,c,histP),p>=9?fetchSeries(source,c,6):null])
@@ -97,7 +104,7 @@ async function fromSource(source,c,p){
  return q
 }
 function snapshot(c,p){
- const raw=JSON.parse(Android.snapshot(c,periods[p][0].split(':')[0]))
+ const raw=normalize(c,JSON.parse(Android.snapshot(c,periods[p][0].split(':')[0])))
  return raw?{...raw,offline:true,source:'Y',history:c==='GEL'&&p>=6?'FX':'Y'}:null
 }
 async function load(codes,p,ranking=false){
@@ -125,7 +132,7 @@ async function load(codes,p,ranking=false){
  if(mode==='auto'&&!ranking){
   await Promise.all(keys.map(async c=>{
    let q=best[c]
-   if(!q||q.source!=='Y')return
+   if(!q||q.source!=='Y'||coins[c])return
    if(p>=6&&sparse(q,p)){
     const backup=await fromSource('FX',c,p)
     const reserve=backup||snapshot(c,p)
@@ -142,4 +149,4 @@ async function load(codes,p,ranking=false){
  }
  return best
 }
-if(typeof module!=='undefined')module.exports={combine,providers,recent,sparse,jump,supplement}
+if(typeof module!=='undefined')module.exports={combine,providers,recent,sparse,jump,supplement,normalize,coins}

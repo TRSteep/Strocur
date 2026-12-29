@@ -1,6 +1,23 @@
 const test=require('node:test'), assert=require('node:assert/strict')
 const {format,convert,pair,strength,timeline,basket}=require('../assets/core')
 const {combine,providers,recent,sparse,jump,supplement}=require('../assets/sources')
+test('crypto USD prices are inverted once, including history and missing values',()=>{
+ const {normalize,coins}=require('../assets/sources')
+ assert.equal(Object.keys(coins).length,7)
+ const BTC=normalize('BTC',q(40000,50000)),RUB=q(80,90)
+ assert.equal(BTC.v[1],null)
+ assert.equal(pair({BTC,RUB},['BTC','RUB'],0).at(-1)[1],4500000)
+ assert.equal(pair({BTC},['USD','BTC'],0).at(-1)[1],1/50000)
+ assert.equal(normalize('DOGE',q(.2,.25)).rate,4)
+})
+test('strength periods use daily history for a week and weekly prices for five years',()=>{
+ const {rankingRows}=require('../assets/core')
+ const t=Array.from({length:1820},(_,i)=>(i+1)*86400)
+ const data={EUR:{t,v:t.map(()=>1),rate:1,time:t.at(-1)}}
+ for(const [p,n] of [[5,8],[6,31],[7,92],[8,367],[9,261]]){
+  assert.equal(rankingRows(data,['USD','EUR'],p).length,n)
+ }
+})
 test('ranking excludes a closing price from a different day',()=>{
  const d=86400
  const data={EUR:{t:[d,2*d,3*d],v:[1,2,3],time:4*d,rate:10},GBP:{t:[d,2*d],v:[2,3],time:3*d,rate:4}}
