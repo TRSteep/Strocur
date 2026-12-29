@@ -25,7 +25,7 @@ function refresh(){
 }
 function receive(id,data){pending[id](data);delete pending[id]}
 async function quote(c,p){
- const key=c+periods[p][0]
+ const key=(p>=6?'history2:':'')+c+periods[p][0]
  let entry=cache.get(key)||JSON.parse(localStorage.getItem(key)||'null')
  if(entry&&Date.now()-entry.at<60000)return entry.data
  if(!entry){
@@ -38,6 +38,9 @@ async function quote(c,p){
    Android.request(seq,c,periods[p][0])
  }).then(data=>{
    if(!data||!(data.rate>0))return entry?{...entry.data,offline:true}:null
+   if(p>=6&&data.v.filter(v=>v>0).length<3&&entry?.data.t.length>=3){
+     data={...entry.data,time:data.time,rate:data.rate,offline:true}
+   }
    const item={at:Date.now(),data}
    cache.set(key,item)
    try{localStorage.setItem(key,JSON.stringify(item))}catch(e){}
@@ -210,7 +213,7 @@ function render(){
   main.innerHTML+='<section class="info">'+tr('Изменение за 30 дней относительно корзины из пяти валют с равными весами. Рост означает укрепление.','30-day change against five equally weighted currencies. A gain indicates strengthening.')+'<br><b>USD · EUR · GBP · CHF · JPY</b></section><section id="ranking">'+busy()+'</section>'
   power(ver)
  }
- if(page!=='settings')main.insertAdjacentHTML('beforeend','<div class="source">Yahoo Finance · '+tr('Возможна задержка котировок','Quotes may be delayed')+'</div>')
+ if(page!=='settings')main.insertAdjacentHTML('beforeend','<div class="source">Yahoo Finance / Frankfurter · '+tr('Возможна задержка котировок','Quotes may be delayed')+'</div>')
 }
 render()
 setInterval(refresh,65000)

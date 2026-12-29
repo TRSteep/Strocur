@@ -8,6 +8,9 @@ import java.io.*;
 import java.net.*;
 import java.util.concurrent.*;
 import org.json.JSONObject;
+import org.json.JSONArray;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 
 public class MainActivity extends Activity {
     private WebView view;
@@ -56,6 +59,38 @@ public class MainActivity extends Activity {
     }
 
     public class Quotes {
+        private void fillHistory(JSONObject data, String code, String step) throws Exception {
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            String query;
+            switch(step){
+                case "1d": query = "from="+today.minusYears(1); break;
+                case "1wk": query = "from="+today.minusYears(5)+"&group=week"; break;
+                case "1mo": query = "from=1990-01-01&group=month"; break;
+                default: return;
+            }
+            JSONArray prices = data.getJSONArray("v");
+            int valid = 0;
+            for(int i=0;i<prices.length();i++) if(prices.optDouble(i)>0) valid++;
+            if(valid>=3) return;
+            URL url = new URL("https://api.frankfurter.dev/v2/rates?base=USD&quotes="+code+"&"+query);
+            HttpURLConnection conn = (HttpURLConnection)url.openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(12000);
+            try(BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(),"UTF-8"))){
+                StringBuilder body = new StringBuilder();
+                String line;
+                while((line=in.readLine())!=null) body.append(line);
+                JSONArray rates = new JSONArray(body.toString()), t = new JSONArray(), v = new JSONArray();
+                for(int i=0;i<rates.length();i++){
+                    JSONObject row = rates.getJSONObject(i);
+                    if(!code.equals(row.getString("quote")) || !(row.optDouble("rate")>0)) continue;
+                    t.put(LocalDate.parse(row.getString("date")).toEpochDay()*86400L);
+                    v.put(row.getDouble("rate"));
+                }
+                if(t.length()>=3) data.put("t",t).put("v",v);
+            } finally { conn.disconnect(); }
+        }
+
         @JavascriptInterface public String snapshot(String code, String step){
             if (!code.matches("[A-Z]{3}") || !step.matches("1m|1h|1d|1wk|1mo")) return null;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(
@@ -88,6 +123,8 @@ public class MainActivity extends Activity {
                         data.put("v", r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close"));
                         data.put("time", m.getLong("regularMarketTime"));
                         data.put("rate", m.getDouble("regularMarketPrice"));
+                        try { fillHistory(data,code,p[0]); }
+                        catch(Exception e){ android.util.Log.w("Strocur","History "+code+" "+e); }
                         result = data.toString();
                     }
                 } catch(Exception e){ android.util.Log.w("Strocur",code+" "+period+" "+e); }

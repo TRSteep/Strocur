@@ -21,7 +21,8 @@ function format(x,n){
 function series(data,p){
  const map=new Map(), step=periods[p][2]
  data.t.forEach((t,i)=>{
-   if(data.v[i]>0){
+   // A lone live quote is not a historical close, even after rounding its timestamp.
+   if(data.v[i]>0 && t<data.time){
      const d=new Date(t*1000)
      const key=p===10?Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000:
        Math.floor((t+(p===9?3*day:0))/step)*step-(p===9?3*day:0)
@@ -42,6 +43,7 @@ function timeline(data,codes,p){
    const values=maps.map(m=>m.get(t))
    if(values.every(v=>v>0))rows.push(row(t,values))
  }
+ if(p>=6 && rows.length<2)rows.length=0
  rows.push(row(last,keys.map(c=>data[c].rate)))
  return rows
 }

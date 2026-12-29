@@ -8,6 +8,18 @@ test('conversion',()=>{
  assert.ok(Number.isNaN(convert('2..3',4)))
 })
 const q=(v,rate)=>({t:[600,660,720,780],v:[v,null,v,v],time:901,rate})
+test('GEL/RUB: a single quote cannot become a five-year chart',()=>{
+ const time=1798516901
+ const GEL={t:[time],v:[2.576200008],time,rate:2.5762}
+ const RUB={t:[1797206400,1797811200,1798416000],v:[78,81,82],time:time+60,rate:82.165}
+ assert.deepEqual(pair({GEL,RUB},['GEL','RUB'],9),[[time,82.165/2.5762]])
+ GEL.t=RUB.t
+ GEL.v=[2.6,2.7,2.5]
+ const rows=pair({GEL,RUB},['GEL','RUB'],9)
+ assert.equal(rows.length,4)
+ assert.equal(rows[0][1],78/2.6)
+ assert.equal(rows[2][1],82/2.5)
+})
 test('cross rates and period',()=>{
  const data={EUR:q(.8,1),RUB:q(80,90)}
  assert.deepEqual(pair(data,['EUR','RUB'],0),[[720,100],[780,100],[901,90]])

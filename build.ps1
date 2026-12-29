@@ -30,10 +30,9 @@ if (!(Test-Path $key)) {
 }
 try {
  $env:STROCUR_KEY_PASSWORD=[IO.File]::ReadAllText($secret)
- $apk=Join-Path $root 'build/Strocur-1.0.apk'
+ $apk=Join-Path $root 'build/Strocur-1.1.apk'
  & "$tools/apksigner.bat" sign --ks $key --ks-key-alias strocur --ks-pass env:STROCUR_KEY_PASSWORD --out $apk "$out/aligned.apk"; Check
  & "$tools/apksigner.bat" verify --verbose $apk; Check
  $hash=(Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
- "$hash  Strocur-1.0.apk" | Set-Content build/SHA256SUMS.txt -Encoding ascii
+ "$hash  Strocur-1.1.apk" | Set-Content build/SHA256SUMS.txt -Encoding ascii
 } finally { $env:STROCUR_KEY_PASSWORD=$null }
-
