@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.os.*;
 import android.webkit.*;
 import android.graphics.Color;
+import android.util.AtomicFile;
 import java.io.*;
 import java.net.*;
 import java.util.concurrent.*;
@@ -75,27 +76,46 @@ public class MainActivity extends Activity {
             } catch(IOException ignored){ return null; }
         }
         // App-private cache, separate files for each provider/currency/interval.
+        private AtomicFile cacheFile(String key){
+            if(!key.matches("(Y|FX|CBR|NBG|ECB)_([A-Z]{3}|DOGE)_(1m|1h|1d|1wk|1mo)"))return null;
+            return new AtomicFile(new File(getFilesDir(),key));
+        }
         @JavascriptInterface public String read(String key){
-            if(!key.matches("[A-Za-z0-9_]{5,32}"))return null;
-            try(BufferedReader in = new BufferedReader(new InputStreamReader(openFileInput(key),"UTF-8"))){
-                return in.readLine();
+            AtomicFile file=cacheFile(key);
+            if(file==null)return null;
+            try(FileInputStream in=file.openRead()){
+                if(in.getChannel().size()>1500000)return null;
+                return new BufferedReader(new InputStreamReader(in,"UTF-8")).readLine();
             }catch(IOException ignored){return null;}
         }
         @JavascriptInterface public void write(String key,String data){
-            if(!key.matches("[A-Za-z0-9_]{5,32}") || data.length()>1500000)return;
-            try(FileOutputStream out=openFileOutput(key,MODE_PRIVATE)){
+            AtomicFile file=cacheFile(key);
+            if(file==null || data.length()>1500000)return;
+            FileOutputStream out=null;
+            try {
+                JSONObject q=new JSONObject(data).getJSONObject("q");
+                if(!key.startsWith(q.getString("source")+"_") || !(q.getDouble("rate")>0) ||
+                    q.getLong("time")<=0 || q.getJSONArray("t").length()>12000 ||
+                    q.getJSONArray("t").length()!=q.getJSONArray("v").length())return;
+                out=file.startWrite();
                 out.write(data.getBytes("UTF-8"));
-            }catch(IOException e){android.util.Log.w("Strocur","Cache write failed",e);}
+                file.finishWrite(out);
+            }catch(Exception e){if(out!=null)file.failWrite(out);android.util.Log.w("Strocur","Cache write failed");}
         }
         private String get(String url) throws Exception {
             HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(7000);
             conn.setReadTimeout(12000);
             conn.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android) Strocur/"+version());
             try(BufferedReader in=new BufferedReader(new InputStreamReader(conn.getInputStream(),"UTF-8"))){
                 StringBuilder body=new StringBuilder();
-                String line;
-                while((line=in.readLine())!=null)body.append(line);
+                char[] buf=new char[8192];
+                int n;
+                while((n=in.read(buf))!=-1){
+                    if(body.length()+n>2500000)throw new IOException("Response too large");
+                    body.append(buf,0,n);
+                }
                 return body.toString();
             }finally{conn.disconnect();}
         }
@@ -118,18 +138,22 @@ public class MainActivity extends Activity {
             String filter=source.equals("FX")?"":"&providers="+source;
             JSONArray rates=new JSONArray(get("https://api.frankfurter.dev/v2/rates?base=USD&quotes="+code+
                     "&from="+start+group+filter));
-            JSONArray t=new JSONArray(),v=new JSONArray();
+            if(rates.length()>12000)throw new IOException("Too many observations");
+            JSONObject result=new JSONObject();
+            for(String k:code.split(","))result.put(k,new JSONObject().put("t",new JSONArray()).put("v",new JSONArray()));
             for(int i=0;i<rates.length();i++){
                 JSONObject row=rates.getJSONObject(i);
-                if(!code.equals(row.getString("quote")) || !(row.optDouble("rate")>0))continue;
-                t.put(LocalDate.parse(row.getString("date")).toEpochDay()*86400L);
-                v.put(row.getDouble("rate"));
+                JSONObject item=result.optJSONObject(row.getString("quote"));
+                if(item==null || !"USD".equals(row.optString("base")) || !(row.optDouble("rate")>0))continue;
+                long time=LocalDate.parse(row.getString("date")).toEpochDay()*86400L;
+                item.getJSONArray("t").put(time);
+                item.getJSONArray("v").put(row.getDouble("rate"));
+                if(time>=item.optLong("time",0))item.put("time",time).put("rate",row.getDouble("rate"));
             }
-            if(t.length()==0)throw new IOException("Empty series");
-            return new JSONObject().put("t",t).put("v",v).put("time",t.getLong(t.length()-1)).put("rate",v.getDouble(v.length()-1));
+            return result;
         }
         @JavascriptInterface public void request(int id,String code,String period,String source,long since){
-            if(!code.matches("[A-Z]{3}|DOGE") || !period.matches("1m:5d|1h:1mo|1d:1y|1wk:5y|1mo:max") ||
+            if(!code.matches(source.equals("Y")?"[A-Z]{3}|DOGE":"[A-Z]{3}(,[A-Z]{3}){0,7}") || !period.matches("1m:5d|1h:1mo|1d:1y|1wk:5y|1mo:max") ||
                     !source.matches("Y|FX|NBG|CBR|ECB"))return;
             pool.execute(()->{
                 String result="null";
@@ -137,7 +161,7 @@ public class MainActivity extends Activity {
                     String[] p=period.split(":");
                     result=(source.equals("Y")?market(code,p[0],p[1],since):daily(code,source,p[0],since)).toString();
                 }catch(Exception e){android.util.Log.w("Strocur",source+" "+code+" "+period+" "+e);}
-                String js="receive("+id+","+result+")";
+                String js="receive("+id+",JSON.parse("+JSONObject.quote(result)+"))";
                 runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(js,null);});
             });
         }

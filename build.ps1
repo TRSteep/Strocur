@@ -29,21 +29,26 @@ $manifest=$manifest -replace 'android:versionCode="\d+"', ('android:versionCode=
 Push-Location "$out/dex"
 try { & "$tools/aapt.exe" add "$out/unsigned.apk" classes.dex; Check } finally { Pop-Location }
 & "$tools/zipalign.exe" -f -p 4 "$out/unsigned.apk" "$out/aligned.apk"; Check
-$key="$root/.cache/release.jks"
-$secret="$root/.cache/signing.txt"
-if ((Test-Path $key) -ne (Test-Path $secret)) { throw 'Incomplete signing material: restore original key/password' }
-if (!(Test-Path $key)) {
- $env:STROCUR_KEY_PASSWORD=[Guid]::NewGuid().ToString('N')+[Guid]::NewGuid().ToString('N')
- & "$JavaHome/bin/keytool.exe" -genkeypair -keystore $key -alias strocur -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Strocur, O=TRSteep' -storepass:env STROCUR_KEY_PASSWORD -keypass:env STROCUR_KEY_PASSWORD; Check
- [IO.File]::WriteAllText($secret,$env:STROCUR_KEY_PASSWORD)
-}
+$dir="$HOME/.strocur-signing"
+$key="$dir/release.jks"
+$secret="$dir/password.dpapi"
+if (!(Test-Path $key) -or !(Test-Path $secret)) { throw 'Restore original Strocur signing key and DPAPI password. See README.' }
 try {
- $env:STROCUR_KEY_PASSWORD=[IO.File]::ReadAllText($secret)
+ $env:STROCUR_KEY_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secret | ConvertTo-SecureString)).Password
  $apk=Join-Path $root "build/Strocur-$version.apk"
- & "$tools/apksigner.bat" sign --ks $key --ks-key-alias strocur --ks-pass env:STROCUR_KEY_PASSWORD --out $apk "$out/aligned.apk"; Check
- & "$tools/apksigner.bat" verify --verbose $apk; Check
+ & "$tools/apksigner.bat" sign --ks $key --ks-key-alias strocur --ks-pass env:STROCUR_KEY_PASSWORD --out "$out/signed.apk" "$out/aligned.apk"; Check
+ & "$tools/apksigner.bat" verify --verbose "$out/signed.apk"; Check
+ $cert=& "$tools/apksigner.bat" verify --print-certs "$out/signed.apk"; Check
+ if(!($cert -match '^Signer #1 certificate SHA-256 digest: 3629a15b6118dcd8b5d311a6aece6f0f241270b8edf183c61b7fe25ab09a1fbd$')) { throw 'Unexpected signing certificate' }
+ Copy-Item -LiteralPath "$out/signed.apk" -Destination $apk
  $hash=(Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
  "$hash  Strocur-$version.apk" | Set-Content build/SHA256SUMS.txt -Encoding ascii
  Copy-Item -LiteralPath "$out/AndroidManifest.xml" -Destination "$root/AndroidManifest.xml" -Force
  Write-Output "Strocur $version ($code)"
-} finally { $env:STROCUR_KEY_PASSWORD=$null }
+} finally {
+ $env:STROCUR_KEY_PASSWORD=$null
+ $path=(Resolve-Path -LiteralPath $out).Path
+ if ([IO.Path]::GetDirectoryName($path) -eq (Join-Path $root '.cache') -and [IO.Path]::GetFileName($path) -match '^compile-[a-f0-9-]{36}$') {
+  Remove-Item -LiteralPath $path -Recurse -Force
+ }
+}

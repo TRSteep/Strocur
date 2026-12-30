@@ -69,7 +69,7 @@ test('GEL/RUB: a single quote cannot become a five-year chart',()=>{
  const time=1798516901
  const GEL={t:[time],v:[2.576200008],time,rate:2.5762}
  const RUB={t:[1797206400,1797811200,1798416000],v:[78,81,82],time:time+60,rate:82.165}
- assert.deepEqual(pair({GEL,RUB},['GEL','RUB'],9),[[time,82.165/2.5762]])
+ assert.deepEqual(pair({GEL,RUB},['GEL','RUB'],9),[[time+60,82.165/2.5762]])
  GEL.t=RUB.t
  GEL.v=[2.6,2.7,2.5]
  const rows=pair({GEL,RUB},['GEL','RUB'],9)
@@ -93,4 +93,71 @@ test('a falling dollar also lifts the other basket currencies',()=>{
  const rows=[[0,{USD:1,EUR:1,GBP:1,CHF:1,JPY:1}],[1,{USD:1,EUR:.9,GBP:.9,CHF:.9,JPY:.9}]]
  assert.ok(strength(rows,'USD')[1][1]<0)
  assert.ok(strength(rows,'EUR')[1][1]>0)
+})
+const {money,mismatch,current,covered,rankSeries}=require('../assets/core')
+test('decimal inputs retain significant digits',()=>{
+ assert.equal(money('9007199254740993',1,false,0),'9007199254740993')
+ assert.equal(money('1',.00001234567,false,4),'0.00001234567')
+ assert.equal(money('0,00001234567',.00001234567,true,4),'1.0000')
+ assert.equal(money('1.005',1,false,2),'1.01')
+ assert.equal(money('1',1e-8,false,4),'0.00000001')
+})
+test('asynchronous quotes do not backdate a new price',()=>{
+ const d=86400
+ const a={source:'Y',time:10*d,t:[d,2*d],v:[1,2],rate:3}
+ const data={EUR:a,RUB:{...a,time:12*d,rate:90}}
+ const rows=pair(data,['EUR','RUB'],6)
+ assert.ok(mismatch(data))
+ assert.deepEqual(rows,[[d,1],[2*d,1]])
+ assert.deepEqual(current(data,['EUR','RUB'],rows),[12*d,30])
+ assert.equal(covered([[0,1],[2,1],[4,1]],0),false)
+})
+test('16 weeks of GEL cannot shrink five years of RUB',()=>{
+ const t=Array.from({length:260},(_,i)=>(i+1)*7*86400)
+ const x={time:t.at(-1),t,v:t.map(()=>1),rate:1}
+ const data={EUR:x,GBP:x,CHF:x,JPY:x,RUB:x,GEL:{...x,t:t.slice(-16),v:x.v.slice(-16)}}
+ const results=rankSeries(data,['RUB','GEL'],9,baskets[0])
+ assert.equal(results.length,1)
+ assert.equal(results[0].c,'RUB')
+ assert.equal(results[0].values.length,260)
+})
+test('reject malformed data before updating cache',()=>{
+ const {validSeries}=require('../assets/sources')
+ assert.ok(validSeries(q(2,2),1000))
+ for(const change of [{v:[]},{rate:Infinity},{time:9999999},{t:[null,1,2,3]}])
+  assert.ok(!validSeries({...q(2,2),...change},1000))
+})
+function providerFixture(mode,answer){
+ const fs=require('node:fs'),vm=require('node:vm')
+ const calls=[],pending={}
+ const Android={
+  read:()=>null,write:()=>{},online:()=>true,snapshot:()=>null,
+  request(id,code,period,source,since){
+   calls.push({code,period,source,since})
+   pending[id](answer(code,source))
+  }
+ }
+ const source=['core','sources'].map(f=>fs.readFileSync(__dirname+'/../assets/'+f+'.js','utf8')).join('\n')
+ const load=vm.runInNewContext(source+'\n;load',{Android,cfg:{mode,provider:'CBR'},pending,seq:0,queueMicrotask})
+ return {load,calls}
+}
+test('bank requests batch eight codes and select matching calendar dates',async()=>{
+ const d=86400,t=Math.floor(Date.now()/1000/d)*d
+ const {load,calls}=providerFixture('manual',codes=>Object.fromEntries(codes.split(',').map(c=>{
+  const end=c==='RUB'?t:t-d
+  return [c,{time:end,rate:4,t:[end-2*d,end-d,end],v:[1,2,4]}]
+ })))
+ const data=await load(['EUR','RUB'],6)
+ assert.equal(data.RUB.time,t-d)
+ assert.equal(data.RUB.rate,2)
+ assert.equal(calls.length,1)
+ await load(['GBP','CAD','JPY','CNY','KZT','CHF','NOK','SGD','SEK'],6)
+ assert.equal(calls.length,3)
+})
+test('fresh market data and cached history share one request for a repeated pair',async()=>{
+ const t=Math.floor(Date.now()/1000)
+ const {load,calls}=providerFixture('market',()=>({time:t,rate:10,t:[t-900,t-600],v:[8,9]}))
+ await Promise.all([load(['USD','RUB'],9),load(['RUB','USD'],9)])
+ await load(['USD','RUB'],9)
+ assert.equal(calls.length,1)
 })
