@@ -2,6 +2,10 @@ const $=s=>document.querySelector(s), main=$('main'), dialog=$('dialog')
 const flags={USD:'🇺🇸',RUB:'🇷🇺',EUR:'🇪🇺',GBP:'🇬🇧',CHF:'🇨🇭',JPY:'🇯🇵',CNY:'🇨🇳',KZT:'🇰🇿',TRY:'🇹🇷',AED:'🇦🇪',THB:'🇹🇭',GEL:'🇬🇪',AMD:'🇦🇲',BYN:'🇧🇾',UZS:'🇺🇿',INR:'🇮🇳',AUD:'🇦🇺',CAD:'🇨🇦',NZD:'🇳🇿',PLN:'🇵🇱',SEK:'🇸🇪',NOK:'🇳🇴',HKD:'🇭🇰',SGD:'🇸🇬',VND:'🇻🇳',BRL:'🇧🇷',KRW:'🇰🇷',IDR:'🇮🇩',ILS:'🇮🇱',CZK:'🇨🇿',MXN:'🇲🇽',ZAR:'🇿🇦'}
 const cfg=JSON.parse(localStorage.settings||'null')||{lang:'ru',digits:4,list:Object.keys(flags).slice(0,12),curr:['USD','RUB'],pairs:[['USD','RUB'],['EUR','RUB'],['EUR','USD']]}
 const save=()=>localStorage.settings=JSON.stringify(cfg)
+function syncTheme(){
+ document.documentElement.classList.toggle('dark',Android.isDark())
+}
+syncTheme()
 Object.assign(flags,{BTC:'₿',ETH:'Ξ',LTC:'Ł',XRP:'✕',BNB:'◆',SOL:'≋',DOGE:'Ð'})
 cfg.count=cfg.count||3
 cfg.pairsPeriod=cfg.pairsPeriod||6
@@ -35,6 +39,11 @@ document.addEventListener('click',e=>{
   case 'select':return selectCode(v,+i,+j)
   case 'pick':return pick(+v,+i)
   case 'swap':cfg.curr.reverse();break
+  case 'theme':
+   Android.setThemeMode(+v)
+   syncTheme()
+   render()
+   return
   case 'period':period=+v;break
   case 'short':short=+v;break
   case 'long':long=+v;break
@@ -106,9 +115,9 @@ function graph(rows,mini=false){
  const w=mini?120:320,h=mini?44:180,end=rows.length-1
  const x=i=>4+(w-8)*(rows[i][0]-rows[0][0])/(rows[end][0]-rows[0][0])
  const y=n=>6+(h-12)*(hi===lo?.5:(hi-n)/span)
- const color=v[end]>=v[0]?'#009975':'#db495e',id='g'+(++seq)
+ const color=v[end]>=v[0]?'var(--rise)':'var(--fall)',id='g'+(++seq)
  const line=v.map((n,i)=>(i?'L':'M')+x(i).toFixed(2)+' '+y(n).toFixed(2)).join('')
- const grid=mini?'':[0,1,2,3,4].map(i=>`<path stroke="#e4eaf3" stroke-dasharray="4 4" d="M0 ${6+i*42}H320"/>`).join('')
+ const grid=mini?'':[0,1,2,3,4].map(i=>`<path stroke="var(--grid)" stroke-dasharray="4 4" d="M0 ${6+i*42}H320"/>`).join('')
  const svg=`<svg class="plot" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".22"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>${grid}<path d="${line}V${h}H4Z" fill="url(#${id})"/><path d="${line}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" fill="none"/><circle cx="${w-4}" cy="${y(v[end])}" r="3.4" fill="${color}"/></svg>`
  if(mini)return svg
  const intraday=rows[end][0]-rows[0][0]<=day
@@ -213,8 +222,8 @@ function toggle(c,on){
  for(let i=0;i<2;i++)if(!cfg.list.includes(cfg.curr[i]))cfg.curr[i]=cfg.list.find(x=>x!==cfg.curr[1-i])
  save();render()
 }
-function switcher(key,values,names=values){
- return '<div class="tabs switcher">'+values.map((v,i)=>btn(key+':'+v,String(names[i]),cfg[key]===v?'on':'')).join('')+'</div>'
+function switcher(key,values,names=values,selected=cfg[key]){
+ return '<div class="tabs switcher">'+values.map((v,i)=>btn(key+':'+v,String(names[i]),selected===v?'on':'')).join('')+'</div>'
 }
 function rangeBar(){
  return switcher(page+'Period',[5,6,7,8,9],tr(['Неделя','30 дней','Квартал','Год','5 лет'],['Week','30 days','Quarter','Year','5 years']))
@@ -231,7 +240,8 @@ function groups(){
  }).join('')
 }
 function settings(){
- main.innerHTML+=`<section><label>${tr('Язык','Language')}<select data-setting="lang"><option value="ru" ${cfg.lang==='ru'?'selected':''}>Русский</option><option value="en" ${cfg.lang==='en'?'selected':''}>English</option></select></label>
+ main.innerHTML+=`<section class="appearance"><h3>${tr('Тема','Theme')}</h3>${switcher('theme',[0,1,2],tr(['Системная','Светлая','Тёмная'],['System','Light','Dark']),Android.theme())}</section>
+ <section><label>${tr('Язык','Language')}<select data-setting="lang"><option value="ru" ${cfg.lang==='ru'?'selected':''}>Русский</option><option value="en" ${cfg.lang==='en'?'selected':''}>English</option></select></label>
  <label>${tr('Знаков после точки','Decimal places')}<select data-setting="digits">${Array.from({length:9},(_,i)=>'<option '+(i===cfg.digits?'selected':'')+'>'+i+'</option>').join('')}</select></label></section>
  <section><label>${tr('Режим курса','Rate mode')}<select data-setting="mode">${options(modes(),cfg.mode||'auto')}</select></label>
  ${cfg.mode==='manual'?'<label>'+tr('Источник','Provider')+'<select data-setting="provider">'+options(sources(),cfg.provider||'Y')+'</select></label>':''}

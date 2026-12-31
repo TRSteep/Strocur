@@ -1,4 +1,21 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{color-scheme:light;--rise:#009975;--fall:#db495e;--grid:#e4eaf3}
+.appearance h3{margin-bottom:12px}
+html.dark{color-scheme:dark;--rise:#42dbb3;--fall:#ff8196;--grid:#334259;background:#0e1420}
+.dark body{background:#0e1420;color:#edf3ff;--blue:#9ab8ff;--muted:#a2b2ca}
+.dark :is(section,nav button,.round,dialog,dialog header){background:#192335;border-color:#29374c}
+.dark .inputs input{background:#101929}
+.dark :is(.tabs,.switcher){background:#10192a}
+.dark .tabs button{color:#b4c3dc}
+.dark :is(.brand,.blue,.tabs .on){color:white;background:#345ece}
+.dark .badge{background:#123c37;color:#67e8be}
+.dark .negative{background:#472637;color:#ff9aac}
+.dark :is(.choice,label,.rank,details:not(:last-child)){border-color:#2d3d54}
+.dark .compact .currency{color:#edf3ff}
+.dark .compare b,.dark .inputs .round:not(.blue){color:var(--blue)}
+.dark .busy{border-color:#30425f;border-top-color:var(--blue)}
+.dark dialog::backdrop{background:#030610ad}
+.dark select option{background:#192335;color:#edf3ff}
 body{margin:0;background:#f4f6fa;color:#152442;font:16px Roboto,sans-serif;--blue:#264dd7;--muted:#64748e}
 main{display:flex;flex-direction:column;gap:14px;max-width:680px;margin:auto;min-height:100vh;padding:18px 16px 10px}
 button,input,select{font:inherit;color:inherit;border:none;background:none;min-width:0}

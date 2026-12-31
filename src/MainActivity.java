@@ -1,6 +1,9 @@
 package org.trsteep.strocur;
 
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.view.View;
+import android.view.WindowInsetsController;
 import android.os.*;
 import android.webkit.*;
 import android.graphics.Color;
@@ -15,15 +18,47 @@ import java.time.ZoneOffset;
 
 public class MainActivity extends Activity {
     private WebView view;
+    private volatile int themeMode;
+    private volatile boolean night;
+    private boolean dark(){
+        return themeMode==2 || (themeMode==0 && night);
+    }
+    private void applyTheme(){
+        boolean dark=dark();
+        int color=dark?Color.rgb(14,20,32):Color.rgb(244,246,250);
+        view.setBackgroundColor(color);
+        getWindow().getDecorView().setBackgroundColor(color);
+        if(Build.VERSION.SDK_INT<35){
+            getWindow().setStatusBarColor(color);
+            getWindow().setNavigationBarColor(color);
+        }
+        if(Build.VERSION.SDK_INT>=30){
+            int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            getWindow().getInsetsController().setSystemBarsAppearance(dark?0:mask,mask);
+        }else{
+            View decor=getWindow().getDecorView();
+            int mask=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility((decor.getSystemUiVisibility()&~mask)|(dark?0:mask));
+        }
+    }
+    @Override public void onConfigurationChanged(Configuration config){
+        super.onConfigurationChanged(config);
+        night=(config.uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        applyTheme();
+        view.evaluateJavascript("window.syncTheme && syncTheme()",null);
+    }
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         view = new WebView(this);
-        view.setBackgroundColor(Color.rgb(244,246,250));
+        themeMode=getPreferences(MODE_PRIVATE).getInt("theme",0);
+        night=(getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.addView(view);
         setContentView(root);
+        applyTheme();
         if (Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((v,i) -> {
                 android.graphics.Insets b = i.getInsets(android.view.WindowInsets.Type.systemBars()
@@ -60,6 +95,14 @@ public class MainActivity extends Activity {
     }
 
     public class Quotes {
+        @JavascriptInterface public int theme(){return themeMode;}
+        @JavascriptInterface public boolean isDark(){return dark();}
+        @JavascriptInterface public void setThemeMode(int mode){
+            if(mode<0 || mode>2)return;
+            themeMode=mode;
+            getPreferences(MODE_PRIVATE).edit().putInt("theme",mode).apply();
+            runOnUiThread(()->{if(!isDestroyed())applyTheme();});
+        }
         @JavascriptInterface public boolean online(){
             android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
             return manager!=null && manager.getActiveNetwork()!=null;
